@@ -71,6 +71,25 @@ typedef struct inimigo
     int id;
 } inimigo;
 
+typedef struct registro
+{
+    char nome[15];
+    int nivel;
+    int inimigos_mortos;
+    float tempo;
+    int pontuacao;
+} registro;
+
+typedef struct cabecalho_save
+{
+    jogador j;
+    int quantidade;
+    int experiencia;
+    int experiencia_max;
+    int inimigos_mortos;
+    float tempo_total;
+} cabecalho_save;
+
 int **criarMatriz(int linhas, int colunas) {
     int **matriz = (int **)malloc(linhas * sizeof(int *));
     if (matriz == NULL) return NULL;
@@ -163,7 +182,11 @@ void reiniciarJogo (jogador *jogador1, inimigo **pinimigos, int *pcapacidade, in
     jogador1->pos.x = 400;
     jogador1->pos.y = 300;
     jogador1->estado = VIVO;
+    jogador1->vida_max = 50;
     jogador1->vida = jogador1->vida_max;
+    jogador1->nivel = 0;
+    jogador1->dano = 5;
+    jogador1->raio_ataque = 180;
 
     *pquantidade = 0;
     *tempo = 0;
@@ -180,6 +203,72 @@ void reiniciarJogo (jogador *jogador1, inimigo **pinimigos, int *pcapacidade, in
     }
 
     criarInimigo(*pinimigos, *pcapacidade, GetScreenWidth(), GetScreenHeight(), 2, 5, 20, pquantidade, 15);
+}
+
+void salvarRegistro (const registro *r) {
+    FILE *arq = fopen("registro.txt", "a");
+    if (arq == NULL) {
+        printf("Erro ao abrir o arquivo.");
+        return;
+    }
+
+    fprintf(arq, "%d %d %.1f %s\n", r->nivel, r->inimigos_mortos, r->tempo, r->nome);
+    fclose(arq);
+}
+
+registro *carregarRegistro (int *qtd) {
+    *qtd = 0;
+    FILE *arq = fopen("registro.txt", "r");
+    if (arq == NULL) return NULL;
+
+    int cap = 16;
+    registro *vetor = malloc (cap * sizeof(registro));
+    if (vetor == NULL) {
+        fclose(arq);
+        return NULL; 
+    }
+
+    registro r;
+    while (fscanf(arq, "%d %d %f %14[^\n]", &r.nivel, &r.inimigos_mortos, &r.tempo, r.nome) == 4) {
+        r.pontuacao = r.inimigos_mortos * 10 + r.nivel * 50 + (int)r.tempo;
+        if (*qtd == cap) {
+            cap *= 2;
+            registro *novo = realloc(vetor, cap * sizeof(registro));
+            if (novo == NULL) break;
+            vetor = novo;
+        }
+        vetor[(*qtd)++] = r;
+    }
+    fclose(arq);
+    return vetor;
+}
+
+void ordenarRegistro (registro *r, int n) {
+    for (int i = 1; i < n; i++) {
+        registro chave = r[i];
+        int j = i - 1;
+        while(j >= 0 && r[j].pontuacao < chave.pontuacao) {
+            r[j+1] = r[j];
+            j--;
+        }
+        r[j+1] = chave;
+    }
+}
+
+bool salvarJogo (const cabecalho_save *cab, const inimigo *inimigos) {
+    FILE *arq = fopen("save.bin", "wb");
+    if (arq == NULL) return false;
+    bool ok = fwrite (cab, sizeof(cabecalho_save), 1, arq) == 1 && fwrite (inimigos, sizeof (inimigo), cab->quantidade, arq) == (size_t)cab->quantidade;
+    fclose (arq);
+    return ok;
+}
+
+bool carregarJogo (cabecalho_save *cab, inimigo *inimigos, int capacidade) {
+    FILE *arq = fopen("save.bin", "rb");
+    if (arq == NULL) return false;
+    bool ok = fread(cab, sizeof(cabecalho_save), 1, arq) == 1 && cab->quantidade >= 0 && cab->quantidade <= capacidade && fread(inimigos, sizeof(inimigo), cab->quantidade, arq) == (size_t)cab->quantidade;
+    fclose (arq);
+    return ok;
 }
 
 void subirNivel (jogador *jogador1, Melhoria caracteristica) {
@@ -282,7 +371,7 @@ int main(void)
     jogador1.estado = VIVO;
     jogador1.nivel = 0;
 
-    Direcao direcao;
+    Direcao direcao = BAIXO;
 
     int experiencia = 0;
     int experiencia_max = 5;
@@ -298,13 +387,18 @@ int main(void)
         return 1;
     }
 
-
+    int inimigos_mortos = 0;
     int quantidade = 0;
     int *pquantidade = &quantidade;
     float tempo = 0;
+    float tempo_total = 0;
     float tempo_ultimo_dano = 0;
     float tempo_ataque = 0;
+    bool gravado = false;
     bool pausaMelhoria = false;
+
+    registro *ranking = NULL;
+    int qtd_ranking = 0;
     
     float tempo_magia = -DURACAO_MAGIA;
     float efeito_magia_x = 0;
@@ -329,12 +423,7 @@ int main(void)
     int **mapa = criarMatriz (linhas, colunas);
     if (mapa == NULL) {
         printf("Erro de alocação");
-        return 1;Rectangle origemJogador = {
-        1 * LARGURA_FRAME,
-        0,
-        LARGURA_FRAME,
-        ALTURA_FRAME
-    };
+        return 1;
     }
 
     criarInimigo(inimigos, capacidade, 200, 150, 2, 10, 20, pquantidade, 15);
@@ -343,6 +432,26 @@ int main(void)
     {
         // Movimentação do Jogador. //
         if (jogador1.estado == VIVO && !pausaMelhoria) {
+            tempo_total += GetFrameTime();
+            // Salvar jogo.
+            if (IsKeyPressed(KEY_F5)) {
+                cabecalho_save cab = {jogador1, quantidade, experiencia, experiencia_max, inimigos_mortos, tempo_total};
+                salvarJogo(&cab, inimigos);
+            }
+
+            // Carregar jogo.
+            if (IsKeyPressed(KEY_F9)) {
+                cabecalho_save cab;
+                if (carregarJogo(&cab, inimigos, capacidade)) {
+                    jogador1 = cab.j;
+                    quantidade = cab.quantidade;
+                    experiencia = cab.experiencia;
+                    experiencia_max = cab.experiencia_max;
+                    inimigos_mortos = cab.inimigos_mortos;
+                    tempo_total = cab.tempo_total;
+                }
+            }
+
             int dx = IsKeyDown(KEY_RIGHT) - IsKeyDown(KEY_LEFT);
             int dy = IsKeyDown(KEY_DOWN) - IsKeyDown(KEY_UP);
 
@@ -351,17 +460,6 @@ int main(void)
                 jogador1.pos.x += dx * jogador1.vel;;
                 jogador1.pos.y += dy * jogador1.vel;
             }
-
-            /*
-            if (IsKeyDown(KEY_RIGHT))
-                jogador1.pos.x += jogador1.vel;
-            if (IsKeyDown(KEY_LEFT))
-                jogador1.pos.x -= jogador1.vel;
-            if (IsKeyDown(KEY_DOWN))
-                jogador1.pos.y += jogador1.vel;
-            if (IsKeyDown(KEY_UP))
-                jogador1.pos.y -= jogador1.vel;
-            */    
 
         // Atacar inimigos //       
         int alvo = inimigoMaisProximo(pquantidade, jogador1.pos.x, jogador1.pos.y, inimigos);
@@ -380,6 +478,7 @@ int main(void)
                         tempo_magia = GetTime();
 
                         if (inimigos[alvo].vida <= 0) {
+                            inimigos_mortos++;
                             experiencia += 1;
                             if (experiencia >= experiencia_max) {
                                 pausaMelhoria = true;
@@ -443,22 +542,42 @@ int main(void)
             if (IsKeyPressed(KEY_ONE)) {
                 subirNivel(&jogador1, VIDA);
                 experiencia = 0;
-                experiencia_max = experiencia_max * 2;
+                experiencia_max = experiencia_max * 1.5;
                 pausaMelhoria = false;
         } else if (IsKeyPressed(KEY_TWO)) {
                 subirNivel(&jogador1, DANO);
                 experiencia = 0;
-                experiencia_max = experiencia_max * 2;
+                experiencia_max = experiencia_max * 1.5;
                 pausaMelhoria = false;
         } else if (IsKeyPressed(KEY_THREE)) {
                 subirNivel(&jogador1, ALCANCE);
                 experiencia = 0;
-                experiencia_max = experiencia_max * 2;
+                experiencia_max = experiencia_max * 1.5;
                 pausaMelhoria = false;
         }
         } else {
+            if (!gravado) {
+                registro r;
+                snprintf(r.nome, sizeof(r.nome), "%s", jogador1.nome);
+                r.nivel = jogador1.nivel;
+                r.inimigos_mortos = inimigos_mortos;
+                r.tempo = tempo_total;
+                r.pontuacao = r.inimigos_mortos * 10 + r.nivel * 50 + (int)r.tempo;
+                salvarRegistro(&r);
+
+                free(ranking);
+                ranking = carregarRegistro(&qtd_ranking);
+                ordenarRegistro(ranking, qtd_ranking);
+                gravado = true;
+            }
+
             if (IsKeyPressed(KEY_ENTER)) {
                 reiniciarJogo(&jogador1, &inimigos, &capacidade, pquantidade, &tempo, &tempo_ultimo_dano);
+                inimigos_mortos = 0;
+                tempo_total = 0;
+                experiencia = 0;
+                experiencia_max = 5;
+                gravado = false;
             }
         }  
 
@@ -476,6 +595,7 @@ int main(void)
                 DrawText(jogador1.nome, 5, 10, 35, WHITE);
                 DrawText(TextFormat ("%d|%d", jogador1.vida, jogador1.vida_max), 5, 50, 35, WHITE);
                 DrawText(TextFormat ("Nivel:%d Exp:%d|%d",jogador1.nivel , experiencia, experiencia_max), 5, 90, 35, WHITE);
+                DrawText("F5 para salvar | F9 para carregar", 5, ALTURA_TELA - 35, 35, WHITE);
                 DrawCircle(jogador1.pos.x, jogador1.pos.y, jogador1.raio_ataque, Fade(SKYBLUE, 0.05f));
                 DrawCircleLines(jogador1.pos.x, jogador1.pos.y, jogador1.raio_ataque, PURPLE);
                 Rectangle origemJogador = spriteDoJogador(direcao);
@@ -544,7 +664,10 @@ int main(void)
                 int largura2 = MeasureText(msg2, fontSize2);
                 DrawText(msg2, GetScreenWidth()/2 - largura2/2, GetScreenHeight()/2 + fontSize, fontSize2, WHITE);
                 DrawText(TextFormat("Nível:%d", jogador1.nivel), (GetScreenWidth()/2) - largura/10, (GetScreenHeight()/2) + fontSize2, fontSize2, WHITE);
-
+                DrawText("TOP 5", 20, 20, 20, GOLD);
+                for (int i = 0; i < qtd_ranking && i < 5; i++) {
+                    DrawText(TextFormat("%d. %s  Pts:%d  Nv:%d  Mortos:%d  %.0fs", i + 1, ranking[i].nome, ranking[i].pontuacao, ranking[i].nivel, ranking[i].inimigos_mortos, ranking[i].tempo), 20, 60 + i * 30, 22, WHITE);
+                }
                 // ainda desenha o jogador parado, com cor diferente (ex: cinza)
                 DrawCircle(jogador1.pos.x, jogador1.pos.y, jogador1.raio, GRAY);
             }   
@@ -552,6 +675,7 @@ int main(void)
 
     }    
     free(inimigos);
+    free(ranking);
     liberarMatriz(mapa, linhas);
     UnloadTexture(grama);
     UnloadTexture(cogumelo);
