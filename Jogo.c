@@ -426,7 +426,7 @@ int main(void)
         return 1;
     }
 
-    criarInimigo(inimigos, capacidade, 200, 150, 2, 10, 20, pquantidade, 15);
+    criarInimigo(inimigos, capacidade, LARGURA_TELA, ALTURA_TELA, 2, 10, 20, pquantidade, 15);
 
     while (!WindowShouldClose())
     {
@@ -507,7 +507,7 @@ int main(void)
             if (tempo > 2.0f && quantidade < capacidade)
             {
                 tempo = 0;
-                criarInimigo(inimigos, capacidade, GetRandomValue(0, 1280), GetRandomValue(0, 680 ) , 2, 5, 20, pquantidade, 15);
+                criarInimigo(inimigos, capacidade, LARGURA_TELA, ALTURA_TELA , 2, 5, 20, pquantidade, 15);
             }
 
             perseguir(inimigos, jogador1.pos.x, jogador1.pos.y, pquantidade);
