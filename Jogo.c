@@ -14,6 +14,17 @@
 #define ESCALA_JOGADOR 5.0f
 #define DURACAO_MAGIA 0.5f
 
+typedef enum {
+    DIREITA,
+    BAIXO,
+    ESQUERDA_BAIXO,
+    DIREITA_CIMA,
+    ESQUERDA_CIMA,
+    CIMA,
+    ESQUERDA,
+    DIREITA_BAIXO
+} Direcao;
+
 typedef enum 
 {
     VIVO,
@@ -188,6 +199,19 @@ void subirNivel (jogador *jogador1, Melhoria caracteristica) {
     jogador1->nivel += 1;
 }
 
+Direcao direcaoDoJogador (int dx, int dy) {
+    static const Direcao tabela[3][3] = {
+        {ESQUERDA_CIMA, CIMA, DIREITA_CIMA},
+        {ESQUERDA, BAIXO, DIREITA},
+        {ESQUERDA_BAIXO, BAIXO, DIREITA_BAIXO}
+    };
+    return tabela[dy+1][dx+1];
+}
+
+Rectangle spriteDoJogador (Direcao d) {
+    return (Rectangle) {d * LARGURA_FRAME, 0, LARGURA_FRAME, ALTURA_FRAME};
+}
+
 void perseguir (inimigo *inimigos, float x, float y, int *pquantidade) {
     for (int i = 0; i < *pquantidade; i++) {
             float dx = x - inimigos[i].x;
@@ -258,12 +282,7 @@ int main(void)
     jogador1.estado = VIVO;
     jogador1.nivel = 0;
 
-    Rectangle origemJogador = {
-        1 * LARGURA_FRAME,
-        0,
-        LARGURA_FRAME,
-        ALTURA_FRAME
-    };
+    Direcao direcao;
 
     int experiencia = 0;
     int experiencia_max = 5;
@@ -324,6 +343,16 @@ int main(void)
     {
         // Movimentação do Jogador. //
         if (jogador1.estado == VIVO && !pausaMelhoria) {
+            int dx = IsKeyDown(KEY_RIGHT) - IsKeyDown(KEY_LEFT);
+            int dy = IsKeyDown(KEY_DOWN) - IsKeyDown(KEY_UP);
+
+            if (dx != 0 || dy != 0) {
+                direcao = direcaoDoJogador(dx, dy);
+                jogador1.pos.x += dx * jogador1.vel;;
+                jogador1.pos.y += dy * jogador1.vel;
+            }
+
+            /*
             if (IsKeyDown(KEY_RIGHT))
                 jogador1.pos.x += jogador1.vel;
             if (IsKeyDown(KEY_LEFT))
@@ -332,6 +361,7 @@ int main(void)
                 jogador1.pos.y += jogador1.vel;
             if (IsKeyDown(KEY_UP))
                 jogador1.pos.y -= jogador1.vel;
+            */    
 
         // Atacar inimigos //       
         int alvo = inimigoMaisProximo(pquantidade, jogador1.pos.x, jogador1.pos.y, inimigos);
@@ -448,6 +478,7 @@ int main(void)
                 DrawText(TextFormat ("Nivel:%d Exp:%d|%d",jogador1.nivel , experiencia, experiencia_max), 5, 90, 35, WHITE);
                 DrawCircle(jogador1.pos.x, jogador1.pos.y, jogador1.raio_ataque, Fade(SKYBLUE, 0.05f));
                 DrawCircleLines(jogador1.pos.x, jogador1.pos.y, jogador1.raio_ataque, PURPLE);
+                Rectangle origemJogador = spriteDoJogador(direcao);
                 Rectangle destinoJogador = {
                     jogador1.pos.x,
                     jogador1.pos.y,
