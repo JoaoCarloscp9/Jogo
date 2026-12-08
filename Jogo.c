@@ -3,6 +3,7 @@
 #include <string.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include "pilha.h"
 
 #define LARGURA_TELA 1280
 #define ALTURA_TELA 680
@@ -88,6 +89,7 @@ typedef struct cabecalho_save
     int experiencia_max;
     int inimigos_mortos;
     float tempo_total;
+    Pilha mochila;  
 } cabecalho_save;
 
 int **criarMatriz(int linhas, int colunas) {
@@ -129,7 +131,6 @@ void criarInimigo (inimigo *inimigos, int capacidade, float x, float y, float ve
     static int proximo_id = 0;
 
     if (*pquantidade >= capacidade){
-        //array maior que a quantidade máxima definida//
         return;
     }
 
@@ -321,7 +322,7 @@ void separarInimigos(inimigo *inimigos, int quantidade) {
             float dx = inimigos[j].x - inimigos[i].x;
             float dy = inimigos[j].y - inimigos[i].y;
             float distancia = sqrtf(dx * dx + dy * dy);
-            float distancia_minima = RAIO_INIMIGO * 2; // soma dos dois raios
+            float distancia_minima = RAIO_INIMIGO * 2;
 
             if (distancia > 0 && distancia < distancia_minima)
             {
@@ -375,6 +376,8 @@ int main(void)
 
     int experiencia = 0;
     int experiencia_max = 5;
+    Pilha mochila;
+    pilhaIniciar(&mochila);
     
     int capacidade = CAPACIDADE_INICIAL;
 
@@ -435,7 +438,7 @@ int main(void)
             tempo_total += GetFrameTime();
             // Salvar jogo.
             if (IsKeyPressed(KEY_F5)) {
-                cabecalho_save cab = {jogador1, quantidade, experiencia, experiencia_max, inimigos_mortos, tempo_total};
+                cabecalho_save cab = {jogador1, quantidade, experiencia, experiencia_max, inimigos_mortos, tempo_total, mochila};
                 salvarJogo(&cab, inimigos);
             }
 
@@ -449,6 +452,20 @@ int main(void)
                     experiencia_max = cab.experiencia_max;
                     inimigos_mortos = cab.inimigos_mortos;
                     tempo_total = cab.tempo_total;
+                    mochila = cab.mochila;
+                }
+            }
+
+            if (IsKeyPressed(KEY_Q)) {
+                TipoItem item;
+                if (pilhaDesempilhar(&mochila, &item)) {
+                    if (item == ITEM_CURA) {
+                        jogador1.vida += 20;
+                        if (jogador1.vida > jogador1.vida_max) jogador1.vida = jogador1.vida_max;
+                    } else {
+                        experiencia += 2;
+                        if (experiencia >= experiencia_max) pausaMelhoria = true;
+                    }
                 }
             }
 
@@ -478,6 +495,9 @@ int main(void)
                         tempo_magia = GetTime();
 
                         if (inimigos[alvo].vida <= 0) {
+                            if (GetRandomValue(0, 99) < 30) {
+                                pilhaEmpilhar(&mochila, GetRandomValue(0, 1) ? ITEM_CURA : ITEM_EXP);
+                            }
                             inimigos_mortos++;
                             experiencia += 1;
                             if (experiencia >= experiencia_max) {
@@ -537,8 +557,7 @@ int main(void)
                     }
                 }
             }
-
-        } else if (jogador1.estado == VIVO && pausaMelhoria) {
+    } else if (jogador1.estado == VIVO && pausaMelhoria) {
             if (IsKeyPressed(KEY_ONE)) {
                 subirNivel(&jogador1, VIDA);
                 experiencia = 0;
@@ -578,6 +597,7 @@ int main(void)
                 experiencia = 0;
                 experiencia_max = 5;
                 gravado = false;
+                pilhaIniciar(&mochila);
             }
         }  
 
@@ -587,7 +607,6 @@ int main(void)
             for (int i = 0; i < linhas; i++) {
                 for (int j = 0; j < colunas; j++) {
                     DrawTexture(grama, j * TAMANHO_CELULA, i * TAMANHO_CELULA, WHITE);
-                    // mapa[i][j] pode, no futuro, indicar qual variação de tile desenhar aqui
                 }
             }
 
@@ -602,7 +621,7 @@ int main(void)
                 Rectangle destinoJogador = {
                     jogador1.pos.x,
                     jogador1.pos.y,
-                    jogador1.raio * ESCALA_JOGADOR,   // ajuste a escala visual como preferir
+                    jogador1.raio * ESCALA_JOGADOR,
                     jogador1.raio * ESCALA_JOGADOR
                 };
                 Vector2 origemRotacaoJogador = { destinoJogador.width / 2, destinoJogador.height / 2 };
@@ -638,10 +657,17 @@ int main(void)
                             Vector2 origemRotacaoMagia = { destinoMagia.width / 2, destinoMagia.height / 2 };
 
                             DrawTexturePro(magia, origemMagia, destinoMagia, origemRotacaoMagia, 0.0f, WHITE);
-                            break; // já achou, não precisa continuar procurando
+                            break;
                         }
                     }
                 }
+
+                for (int i = 0; i < mochila.quantidade; i++) {
+                    Color cor = (mochila.itens[i] == ITEM_CURA) ? RED : PURPLE;
+                    DrawRectangle(LARGURA_TELA - 50, ALTURA_TELA - 50 - i * 40, 30, 30, cor);
+                }
+                DrawText("Q: usar item", LARGURA_TELA - 220, ALTURA_TELA - 35, 25, WHITE);
+                
             } else if (jogador1.estado == VIVO && pausaMelhoria) {
                     DrawRectangle(0, 0, GetScreenWidth(), GetScreenHeight(), Fade(BLACK, 0.6f));
 
@@ -668,7 +694,6 @@ int main(void)
                 for (int i = 0; i < qtd_ranking && i < 5; i++) {
                     DrawText(TextFormat("%d. %s  Pts:%d  Nv:%d  Mortos:%d  %.0fs", i + 1, ranking[i].nome, ranking[i].pontuacao, ranking[i].nivel, ranking[i].inimigos_mortos, ranking[i].tempo), 20, 60 + i * 30, 22, WHITE);
                 }
-                // ainda desenha o jogador parado, com cor diferente (ex: cinza)
                 DrawCircle(jogador1.pos.x, jogador1.pos.y, jogador1.raio, GRAY);
             }   
             EndDrawing();      
